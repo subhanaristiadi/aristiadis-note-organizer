@@ -15,6 +15,7 @@ A clean, lightweight web tool for creating, saving, editing, deleting, and categ
 - **Local persistence** — Without signing in, data is saved to your browser's `localStorage`, so notes survive reloads on the same device.
 - **Google sign in & cloud sync** — Sign in with Google to store notes in Firestore (`users/{uid}/notes`) with real-time sync, so the same notes open in any browser or device. Sign out to return to local notes.
 - **First-load sample data** — The app seeds three example notes on the first visit in local mode so it isn't empty.
+- **Dark mode** — Toggle light/dark from the header button. The choice is saved in your browser; on first visit it follows your system preference.
 
 ## Tech
 
