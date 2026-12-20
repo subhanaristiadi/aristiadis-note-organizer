@@ -44,6 +44,11 @@
     letter-spacing:-.01em;
     margin:0;
   }
+  .header-actions{
+    display:flex;
+    align-items:center;
+    gap:10px;
+  }
   .search-wrap{
     position:relative;
     display:flex;
@@ -68,6 +73,20 @@
     transition:border-color .15s, box-shadow .15s;
   }
   #search:focus{border-color:#111827;box-shadow:0 0 0 3px rgba(17,24,39,.08);}
+
+  /* Auth */
+  .auth{display:flex;align-items:center;gap:8px;}
+  .user{display:flex;align-items:center;gap:8px;min-width:0;}
+  .avatar{
+    width:28px;height:28px;border-radius:50%;
+    object-fit:cover;background:var(--tag);
+    flex:0 0 auto;
+  }
+  .user-name{
+    font-size:13px;font-weight:600;
+    max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .hidden{display:none !important;}
 
   /* Tag filter row */
   .tags{
@@ -105,6 +124,16 @@
     flex-wrap:wrap;
   }
   .count{font-size:13px;color:var(--muted);}
+  .toolbar-right{display:flex;align-items:center;gap:12px;}
+  .status{
+    display:inline-flex;align-items:center;gap:6px;
+    font-size:12px;color:var(--muted);
+  }
+  .status::before{
+    content:"";width:7px;height:7px;border-radius:50%;
+    background:#9ca3af;flex:0 0 auto;
+  }
+  .status.ok::before{background:#16a34a;}
   select#sort{
     font-size:13px;
     padding:7px 10px;
@@ -115,6 +144,20 @@
     outline:none;
     cursor:pointer;
   }
+
+  /* Banner */
+  .banner{
+    display:none;
+    font-size:13px;
+    padding:10px 14px;
+    margin-bottom:14px;
+    border:1px solid var(--border);
+    border-radius:10px;
+    background:var(--card-hover);
+    color:var(--text);
+  }
+  .banner.show{display:block;}
+  .banner.error{border-color:#fecaca;background:#fef2f2;color:#b91c1c;}
 
   /* Cards grid */
   .grid{
@@ -256,16 +299,20 @@
     padding:10px 18px;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;border:1px solid transparent;
     transition:background .15s,color .15s,border-color .15s;
   }
+  .btn:disabled{opacity:.6;cursor:not-allowed;}
   .btn-ghost{background:#fff;color:var(--muted);border-color:var(--border);}
   .btn-ghost:hover{background:var(--card-hover);color:var(--text);}
   .btn-primary{background:var(--accent);color:#fff;}
   .btn-primary:hover{background:#000;}
+  .btn-sm{padding:7px 12px;font-size:13px;border-radius:9px;}
 
   /* Responsive: mobile -> search icon */
   @media (max-width:640px){
     #search{display:none;}
     .search-wrap .search-icon{position:static;cursor:pointer;pointer-events:auto;color:var(--muted);}
     .header h1{font-size:20px;}
+    .header{flex-wrap:wrap;}
+    .user-name{display:none;}
     .app{padding:18px 16px 96px;}
   }
 </style>
@@ -274,23 +321,38 @@
 <div class="app">
   <div class="header">
     <h1>Note Organizer</h1>
-    <div class="search-wrap">
-      <input id="search" type="text" placeholder="Search notes..." aria-label="Search notes" autocomplete="off">
-      <svg class="search-icon" id="searchIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="button" aria-label="Open search">
-        <circle cx="11" cy="11" r="7"></circle>
-        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-      </svg>
+    <div class="header-actions">
+      <div class="search-wrap">
+        <input id="search" type="text" placeholder="Search notes..." aria-label="Search notes" autocomplete="off">
+        <svg class="search-icon" id="searchIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" role="button" aria-label="Open search">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+      </div>
+      <div class="auth">
+        <button class="btn btn-ghost btn-sm" id="signInBtn" type="button">Sign in with Google</button>
+        <div class="user hidden" id="user">
+          <img class="avatar hidden" id="userPhoto" alt="">
+          <span class="user-name" id="userName"></span>
+          <button class="btn btn-ghost btn-sm" id="signOutBtn" type="button">Sign out</button>
+        </div>
+      </div>
     </div>
   </div>
+
+  <div class="banner" id="banner" role="status" aria-live="polite"></div>
 
   <div class="tags" id="tags"></div>
 
   <div class="toolbar">
     <span class="count" id="count"></span>
-    <select id="sort" aria-label="Sort notes">
-      <option value="created">Sort: Date created</option>
-      <option value="modified">Sort: Date modified</option>
-    </select>
+    <div class="toolbar-right">
+      <span class="status" id="status">Local only</span>
+      <select id="sort" aria-label="Sort notes">
+        <option value="created">Sort: Date created</option>
+        <option value="modified">Sort: Date modified</option>
+      </select>
+    </div>
   </div>
 
   <div class="grid" id="grid"></div>
@@ -326,263 +388,524 @@
   </div>
 </div>
 
-<script>
-(function(){
-  "use strict";
-  const LS_KEY = "aristiadi_notes_v1";
-  const SEED_KEY = "aristiadi_notes_seeded_v1";
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut, onAuthStateChanged }
+  from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, getDocs }
+  from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
 
-  const state = {
-    notes: [],
-    search: "",
-    tag: null,
-    sort: "created"
+/* =========================================================
+   Firebase config
+   Paste the values from Firebase Console -> Project settings
+   -> Your apps -> Web app -> SDK setup and configuration.
+   See FIREBASE_SETUP.md for the full step-by-step.
+   ========================================================= */
+const firebaseConfig = {
+  apiKey: "AIzaSyBUYiYGTcVJ2G0sMNfrxqb3DWRNCBHS3Rc",
+  authDomain: "note-organizer-f10c6.firebaseapp.com",
+  projectId: "note-organizer-f10c6",
+  storageBucket: "note-organizer-f10c6.firebasestorage.app",
+  messagingSenderId: "699129331228",
+  appId: "1:699129331228:web:b53ee7768b9076c41069d9",
+  measurementId: "G-1SN1PGKRMZ"
+};
+
+const LS_KEY = "aristiadi_notes_v1";
+const SEED_KEY = "aristiadi_notes_seeded_v1";
+
+const state = {
+  notes: [],
+  search: "",
+  tag: null,
+  sort: "created",
+  mode: "local",   // "local" = this browser, "cloud" = signed in
+  user: null
+};
+
+let localNotes = [];
+let unsubCloud = null;
+
+let firebaseApp = null;
+let auth = null;
+let db = null;
+let googleProvider = null;
+
+const configured = !!(firebaseConfig.apiKey && firebaseConfig.projectId && firebaseConfig.appId);
+if(configured){
+  try{
+    firebaseApp = initializeApp(firebaseConfig);
+    auth = getAuth(firebaseApp);
+    db = getFirestore(firebaseApp);
+    googleProvider = new GoogleAuthProvider();
+    googleProvider.setCustomParameters({ prompt: "select_account" });
+  }catch(e){
+    console.error("Firebase initialization failed:", e);
+    auth = db = googleProvider = null;
+  }
+}
+function canSync(){ return !!(auth && db); }
+
+/* ---------- Local storage ---------- */
+function loadLocalNotes(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    localNotes = raw ? JSON.parse(raw) : [];
+  }catch(e){ localNotes = []; }
+
+  if(!localStorage.getItem(SEED_KEY)){
+    localNotes = seed();
+    persistLocal();
+    localStorage.setItem(SEED_KEY, "1");
+  }
+}
+function persistLocal(){
+  try{
+    localStorage.setItem(LS_KEY, JSON.stringify(localNotes));
+  }catch(e){
+    showBanner("Could not save to this browser (storage full or blocked).", true);
+  }
+}
+function snapshotLocal(){
+  localNotes = state.notes.map(n => ({ ...n, tags: (n.tags || []).slice() }));
+}
+function seed(){
+  const now = Date.now();
+  const day = 86400000;
+  return [
+    {
+      id: uid(),
+      title: "Welcome to Note Organizer",
+      tags: ["guide"],
+      text: "Click the black + button to create a new note. Use the search box to find anything, and the tag chips above to filter by category.",
+      created: now - day*3,
+      modified: now - day*3
+    },
+    {
+      id: uid(),
+      title: "Grocery list",
+      tags: ["home", "shopping"],
+      text: "Milk, eggs, coffee beans, avocados, and fresh bread. Don't forget the paper towels either.",
+      created: now - day,
+      modified: now - 3600000
+    },
+    {
+      id: uid(),
+      title: "Idea: reading app",
+      tags: ["work", "ideas"],
+      text: "Build a small app that tracks pages read per day and nudges with a streak. Consider a weekly summary chart.",
+      created: now - 2*3600000,
+      modified: now - 2*3600000
+    }
+  ];
+}
+
+function uid(){
+  return "n" + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+}
+
+/* ---------- Helpers ---------- */
+function allTags(){
+  const set = new Set();
+  state.notes.forEach(n => (n.tags || []).forEach(t => set.add(t)));
+  return [...set].sort((a,b)=>a.localeCompare(b));
+}
+function fmt(ts){
+  const d = new Date(ts);
+  return d.toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"})
+    + " " + d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"});
+}
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function showBanner(message, isError){
+  const el = document.getElementById("banner");
+  el.textContent = message;
+  el.className = "banner show" + (isError ? " error" : "");
+  clearTimeout(showBanner._timer);
+  showBanner._timer = setTimeout(()=>{ el.className = "banner"; }, 7000);
+}
+
+function filtered(){
+  let list = state.notes.slice();
+  if(state.tag){
+    list = list.filter(n => (n.tags || []).includes(state.tag));
+  }
+  if(state.search){
+    const q = state.search.toLowerCase();
+    list = list.filter(n =>
+      String(n.title || "").toLowerCase().includes(q) ||
+      String(n.text || "").toLowerCase().includes(q) ||
+      (n.tags || []).some(t => String(t).toLowerCase().includes(q))
+    );
+  }
+  list.sort((a,b)=>{
+    const k = state.sort;
+    return b[k] - a[k];
+  });
+  return list;
+}
+
+/* ---------- Cloud (Firestore) ---------- */
+function notesRef(uidValue){ return collection(db, "users", uidValue, "notes"); }
+function noteRef(uidValue, id){ return doc(db, "users", uidValue, "notes", id); }
+function toDoc(n){
+  return {
+    title: n.title,
+    tags: n.tags || [],
+    text: n.text || "",
+    created: n.created,
+    modified: n.modified
   };
+}
+function fromDoc(d){
+  const v = d.data() || {};
+  return {
+    id: d.id,
+    title: typeof v.title === "string" && v.title ? v.title : "Untitled",
+    tags: Array.isArray(v.tags) ? v.tags : [],
+    text: typeof v.text === "string" ? v.text : "",
+    created: typeof v.created === "number" ? v.created : Date.now(),
+    modified: typeof v.modified === "number" ? v.modified : Date.now()
+  };
+}
 
-  /* ---------- Storage ---------- */
-  function load(){
-    try{
-      const raw = localStorage.getItem(LS_KEY);
-      state.notes = raw ? JSON.parse(raw) : [];
-    }catch(e){ state.notes = []; }
-  }
-  function save(){
-    localStorage.setItem(LS_KEY, JSON.stringify(state.notes));
-  }
-  function seed(){
-    const now = Date.now();
-    const day = 86400000;
-    return [
-      {
-        id: uid(),
-        title: "Welcome to Note Organizer",
-        tags: ["guide"],
-        text: "Click the black + button to create a new note. Use the search box to find anything, and the tag chips above to filter by category.",
-        created: now - day*3,
-        modified: now - day*3
-      },
-      {
-        id: uid(),
-        title: "Grocery list",
-        tags: ["home", "shopping"],
-        text: "Milk, eggs, coffee beans, avocados, and fresh bread. Don't forget the paper towels either.",
-        created: now - day,
-        modified: now - 3600000
-      },
-      {
-        id: uid(),
-        title: "Idea: reading app",
-        tags: ["work", "ideas"],
-        text: "Build a small app that tracks pages read per day and nudges with a streak. Consider a weekly summary chart.",
-        created: now - 2*3600000,
-        modified: now - 2*3600000
-      }
-    ];
-  }
-  function ensureSeed(){
-    if(!localStorage.getItem(SEED_KEY)){
-      state.notes = seed();
-      save();
-      localStorage.setItem(SEED_KEY, "1");
-    }
-  }
-
-  function uid(){
-    return "n" + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
-  }
-
-  /* ---------- Helpers ---------- */
-  function allTags(){
-    const set = new Set();
-    state.notes.forEach(n => n.tags.forEach(t => set.add(t)));
-    return [...set].sort((a,b)=>a.localeCompare(b));
-  }
-  function fmt(ts){
-    const d = new Date(ts);
-    return d.toLocaleDateString(undefined,{year:"numeric",month:"short",day:"numeric"})
-      + " " + d.toLocaleTimeString(undefined,{hour:"2-digit",minute:"2-digit"});
-  }
-  function escapeHtml(s){
-    return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  }
-
-  function filtered(){
-    let list = state.notes.slice();
-    if(state.tag){
-      list = list.filter(n => n.tags.includes(state.tag));
-    }
-    if(state.search){
-      const q = state.search.toLowerCase();
-      list = list.filter(n =>
-        n.title.toLowerCase().includes(q) ||
-        n.text.toLowerCase().includes(q) ||
-        n.tags.some(t => t.toLowerCase().includes(q))
-      );
-    }
-    list.sort((a,b)=>{
-      const k = state.sort;
-      return b[k] - a[k];
-    });
-    return list;
-  }
-
-  /* ---------- Render ---------- */
-  function renderTags(){
-    const el = document.getElementById("tags");
-    el.innerHTML = "";
-    const all = allTags();
-    const chips = [["__all__","All"]].concat(all.map(t=>[t,t]));
-    chips.forEach(([val,label])=>{
-      const b = document.createElement("button");
-      const active = (state.tag===val) || (val==="__all__" && !state.tag);
-      b.className = "chip" + (active ? " active" : "");
-      b.textContent = label;
-      b.onclick = ()=>{ state.tag = (val==="__all__") ? null : val; renderTags(); render(); };
-      el.appendChild(b);
-    });
-  }
-
-  function render(){
-    const grid = document.getElementById("grid");
-    grid.innerHTML = "";
-    const list = filtered();
-    document.getElementById("count").textContent =
-      list.length + (list.length===1 ? " note" : " notes");
-
-    if(list.length===0){
-      const e = document.createElement("div");
-      e.className = "empty";
-      e.textContent = "No notes found.";
-      grid.appendChild(e);
-      return;
-    }
-
-    list.forEach(n=>{
-      const card = document.createElement("div");
-      card.className = "card";
-
-      const title = document.createElement("div");
-      title.className = "title";
-      const t = document.createElement("span");
-      t.textContent = n.title;
-      const del = document.createElement("button");
-      del.className = "del";
-      del.setAttribute("aria-label","Delete note");
-      del.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>';
-      del.onclick = ()=>deleteNote(n.id);
-      title.appendChild(t); title.appendChild(del);
-
-      const text = document.createElement("p");
-      text.className = "text";
-      text.textContent = n.text || "No content.";
-
-      const meta = document.createElement("div");
-      meta.className = "meta";
-      const tagsRow = document.createElement("div");
-      tagsRow.className = "tags-row";
-      n.tags.forEach(tag=>{
-        const s = document.createElement("span");
-        s.className = "tag";
-        s.textContent = tag;
-        tagsRow.appendChild(s);
-      });
-      const dates = document.createElement("div");
-      dates.className = "dates";
-      dates.textContent = "Created " + fmt(n.created) + " · Modified " + fmt(n.modified);
-      meta.appendChild(tagsRow); meta.appendChild(dates);
-
-      card.appendChild(title);
-      card.appendChild(text);
-      card.appendChild(meta);
-      card.onclick = (ev)=>{ if(ev.target.closest(".del")) return; openModal(n.id); };
-
-      grid.appendChild(card);
-    });
-  }
-
-  /* ---------- CRUD ---------- */
-  function deleteNote(id){
-    if(!confirm("Delete this note?")) return;
-    state.notes = state.notes.filter(n=>n.id!==id);
-    save();
+function subscribeCloud(uidValue){
+  if(unsubCloud){ unsubCloud(); unsubCloud = null; }
+  unsubCloud = onSnapshot(notesRef(uidValue), snap=>{
+    state.notes = snap.docs.map(fromDoc);
     if(state.tag && !allTags().includes(state.tag)) state.tag = null;
     renderTags();
     render();
-  }
+  }, err=>{
+    console.error("Firestore snapshot error:", err);
+    showBanner("Cloud sync error (" + (err.code || "unknown") + "). Check your Firestore rules.", true);
+  });
+}
 
-  /* ---------- Modal ---------- */
-  const overlay = document.getElementById("overlay");
-  let editingId = null;
+/* ---------- Auth ---------- */
+function updateAuthUI(){
+  const signedIn = !!(state.mode === "cloud" && state.user);
+  document.getElementById("signInBtn").classList.toggle("hidden", signedIn);
+  document.getElementById("user").classList.toggle("hidden", !signedIn);
 
-  function openModal(id){
-    editingId = id || null;
-    const n = id ? state.notes.find(x=>x.id===id) : null;
-    document.getElementById("modalTitle").textContent = n ? "Edit note" : "New note";
-    document.getElementById("fTitle").value = n ? n.title : "";
-    document.getElementById("fTags").value = n ? n.tags.join(", ") : "";
-    document.getElementById("fText").value = n ? n.text : "";
-    document.getElementById("saveBtn").textContent = n ? "Save" : "Create";
-    overlay.classList.add("open");
-    setTimeout(()=>document.getElementById("fTitle").focus(),50);
-  }
-  function closeModal(){
-    overlay.classList.remove("open");
-    editingId = null;
-  }
-
-  function saveNote(){
-    const title = document.getElementById("fTitle").value.trim();
-    if(!title){
-      alert("Please add a title.");
-      return;
-    }
-    const tags = document.getElementById("fTags").value
-      .split(",").map(t=>t.trim().toLowerCase()).filter(Boolean);
-    const text = document.getElementById("fText").value.trim();
-    const now = Date.now();
-
-    if(editingId){
-      const n = state.notes.find(x=>x.id===editingId);
-      n.title = title; n.tags = tags; n.text = text; n.modified = now;
+  if(signedIn){
+    const u = state.user;
+    document.getElementById("userName").textContent = u.displayName || u.email || "Signed in";
+    const img = document.getElementById("userPhoto");
+    if(u.photoURL){
+      img.src = u.photoURL;
+      img.classList.remove("hidden");
     }else{
-      state.notes.push({ id: uid(), title, tags, text, created: now, modified: now });
+      img.removeAttribute("src");
+      img.classList.add("hidden");
     }
-    save();
-    renderTags();
-    render();
-    closeModal();
   }
 
-  /* ---------- Events ---------- */
-  document.getElementById("fab").onclick = ()=>openModal(null);
-  document.getElementById("cancelBtn").onclick = closeModal;
-  document.getElementById("saveBtn").onclick = saveNote;
-  overlay.addEventListener("click", e=>{ if(e.target===overlay) closeModal(); });
-  document.addEventListener("keydown", e=>{
-    if(e.key==="Escape" && overlay.classList.contains("open")) closeModal();
-  });
+  const status = document.getElementById("status");
+  status.classList.remove("ok");
+  if(signedIn){
+    status.textContent = "Synced";
+    status.title = "Signed in as " + (state.user.email || "user");
+    status.classList.add("ok");
+  }else if(canSync()){
+    status.textContent = "This browser only";
+    status.title = "Sign in to sync notes across browsers";
+  }else{
+    status.textContent = "Local only";
+    status.title = "Firebase is not configured yet (see FIREBASE_SETUP.md)";
+  }
+}
 
-  const searchInput = document.getElementById("search");
-  const searchIcon = document.getElementById("searchIcon");
-  searchInput.addEventListener("input", ()=>{ state.search = searchInput.value; render(); });
-  // Mobile: tapping the magnifier reveals the search field
-  searchIcon.addEventListener("click", ()=>{
-    if(window.matchMedia("(max-width:640px)").matches && searchInput.style.display==="none"){
-      searchInput.style.display = "block";
-      searchInput.style.width = "100%";
-      document.querySelector(".search-wrap").style.justifyContent = "center";
-      searchInput.focus();
-    }
-  });
-
-  document.getElementById("sort").onchange = e=>{ state.sort = e.target.value; render(); };
-
-  /* ---------- Init ---------- */
-  load();
-  ensureSeed();
+function showLocal(){
+  state.mode = "local";
+  state.user = null;
+  state.notes = localNotes.map(n => ({ ...n, tags: (n.tags || []).slice() }));
+  updateAuthUI();
   renderTags();
   render();
-})();
+}
+
+async function handleSignIn(){
+  if(!canSync()){
+    showBanner("Firebase is not configured yet. Fill in firebaseConfig in index.html (see FIREBASE_SETUP.md).", true);
+    return;
+  }
+  const btn = document.getElementById("signInBtn");
+  btn.disabled = true;
+  try{
+    await signInWithPopup(auth, googleProvider);
+  }catch(e){
+    console.error("Sign in failed:", e);
+    switch(e.code){
+      case "auth/popup-closed-by-user":
+      case "auth/cancelled-popup-request":
+        break;
+      case "auth/popup-blocked":
+        showBanner("The popup was blocked, redirecting to Google sign-in...", false);
+        try{
+          await signInWithRedirect(auth, googleProvider);
+        }catch(e2){
+          console.error("Redirect sign in failed:", e2);
+          showBanner("Sign in failed: " + (e2.code || e2.message), true);
+        }
+        break;
+      case "auth/unauthorized-domain":
+        showBanner("This domain is not authorized in Firebase Auth -> Settings -> Authorized domains.", true);
+        break;
+      case "auth/operation-not-supported-in-this-environment":
+      case "auth/invalid-api-key":
+        showBanner("Google sign-in needs http/https. Run the app from a local server, not file://.", true);
+        break;
+      default:
+        showBanner("Sign in failed: " + (e.code || e.message), true);
+    }
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+async function handleSignOut(){
+  if(!canSync()) return;
+  try{
+    await signOut(auth);
+  }catch(e){
+    console.error("Sign out failed:", e);
+    showBanner("Sign out failed: " + (e.code || e.message), true);
+  }
+}
+
+async function importLocalIfNeeded(user){
+  if(!localNotes.length) return;
+  try{
+    const snap = await getDocs(notesRef(user.uid));
+    if(!snap.empty) return;
+
+    const count = localNotes.length;
+    const ok = confirm(
+      "This account has no notes yet.\n\n" +
+      "Copy " + count + " note(s) from this browser into your account so you can open them anywhere?"
+    );
+    if(!ok) return;
+
+    await Promise.all(localNotes.map(n => setDoc(noteRef(user.uid, n.id), toDoc(n))));
+    showBanner(count + " note(s) copied to your account. They are now available in other browsers.", false);
+  }catch(e){
+    console.error("Import failed:", e);
+    showBanner("Could not copy local notes (" + (e.code || e.message) + ").", true);
+  }
+}
+
+async function handleAuthChange(user){
+  if(user){
+    state.mode = "cloud";
+    state.user = user;
+    updateAuthUI();
+    await importLocalIfNeeded(user);
+    subscribeCloud(user.uid);
+  }else{
+    if(unsubCloud){ unsubCloud(); unsubCloud = null; }
+    showLocal();
+  }
+}
+
+/* ---------- Render ---------- */
+function renderTags(){
+  const el = document.getElementById("tags");
+  el.innerHTML = "";
+  const all = allTags();
+  const chips = [["__all__","All"]].concat(all.map(t=>[t,t]));
+  chips.forEach(([val,label])=>{
+    const b = document.createElement("button");
+    const active = (state.tag===val) || (val==="__all__" && !state.tag);
+    b.className = "chip" + (active ? " active" : "");
+    b.textContent = label;
+    b.onclick = ()=>{ state.tag = (val==="__all__") ? null : val; renderTags(); render(); };
+    el.appendChild(b);
+  });
+}
+
+function render(){
+  const grid = document.getElementById("grid");
+  grid.innerHTML = "";
+  const list = filtered();
+  document.getElementById("count").textContent =
+    list.length + (list.length===1 ? " note" : " notes");
+
+  if(list.length===0){
+    const e = document.createElement("div");
+    e.className = "empty";
+    e.textContent = "No notes found.";
+    grid.appendChild(e);
+    return;
+  }
+
+  list.forEach(n=>{
+    const card = document.createElement("div");
+    card.className = "card";
+
+    const title = document.createElement("div");
+    title.className = "title";
+    const t = document.createElement("span");
+    t.textContent = n.title;
+    const del = document.createElement("button");
+    del.className = "del";
+    del.setAttribute("aria-label","Delete note");
+    del.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>';
+    del.onclick = ()=>deleteNote(n.id);
+    title.appendChild(t); title.appendChild(del);
+
+    const text = document.createElement("p");
+    text.className = "text";
+    text.textContent = n.text || "No content.";
+
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    const tagsRow = document.createElement("div");
+    tagsRow.className = "tags-row";
+    (n.tags || []).forEach(tag=>{
+      const s = document.createElement("span");
+      s.className = "tag";
+      s.textContent = tag;
+      tagsRow.appendChild(s);
+    });
+    const dates = document.createElement("div");
+    dates.className = "dates";
+    dates.textContent = "Created " + fmt(n.created) + " · Modified " + fmt(n.modified);
+    meta.appendChild(tagsRow); meta.appendChild(dates);
+
+    card.appendChild(title);
+    card.appendChild(text);
+    card.appendChild(meta);
+    card.onclick = (ev)=>{ if(ev.target.closest(".del")) return; openModal(n.id); };
+
+    grid.appendChild(card);
+  });
+}
+
+/* ---------- CRUD ---------- */
+async function persist(note){
+  if(state.mode === "cloud" && state.user){
+    try{
+      await setDoc(noteRef(state.user.uid, note.id), toDoc(note));
+    }catch(e){
+      console.error("Save failed:", e);
+      showBanner("Could not save to the cloud (" + (e.code || "unknown") + ").", true);
+    }
+  }else{
+    snapshotLocal();
+    persistLocal();
+  }
+}
+
+async function deleteNote(id){
+  if(!confirm("Delete this note?")) return;
+
+  state.notes = state.notes.filter(n=>n.id!==id);
+
+  if(state.mode === "cloud" && state.user){
+    try{
+      await deleteDoc(noteRef(state.user.uid, id));
+    }catch(e){
+      console.error("Delete failed:", e);
+      showBanner("Could not delete from the cloud (" + (e.code || "unknown") + ").", true);
+    }
+  }else{
+    snapshotLocal();
+    persistLocal();
+  }
+
+  if(state.tag && !allTags().includes(state.tag)) state.tag = null;
+  renderTags();
+  render();
+}
+
+/* ---------- Modal ---------- */
+const overlay = document.getElementById("overlay");
+let editingId = null;
+
+function openModal(id){
+  editingId = id || null;
+  const n = id ? state.notes.find(x=>x.id===id) : null;
+  document.getElementById("modalTitle").textContent = n ? "Edit note" : "New note";
+  document.getElementById("fTitle").value = n ? n.title : "";
+  document.getElementById("fTags").value = n ? (n.tags || []).join(", ") : "";
+  document.getElementById("fText").value = n ? n.text : "";
+  document.getElementById("saveBtn").textContent = n ? "Save" : "Create";
+  overlay.classList.add("open");
+  setTimeout(()=>document.getElementById("fTitle").focus(),50);
+}
+function closeModal(){
+  overlay.classList.remove("open");
+  editingId = null;
+}
+
+async function saveNote(){
+  const title = document.getElementById("fTitle").value.trim();
+  if(!title){
+    alert("Please add a title.");
+    return;
+  }
+  const tags = document.getElementById("fTags").value
+    .split(",").map(t=>t.trim().toLowerCase()).filter(Boolean);
+  const text = document.getElementById("fText").value.trim();
+  const now = Date.now();
+
+  if(editingId){
+    const n = state.notes.find(x=>x.id===editingId);
+    if(!n) return;
+    n.title = title; n.tags = tags; n.text = text; n.modified = now;
+    await persist(n);
+  }else{
+    const note = { id: uid(), title, tags, text, created: now, modified: now };
+    state.notes.push(note);
+    await persist(note);
+  }
+  renderTags();
+  render();
+  closeModal();
+}
+
+/* ---------- Events ---------- */
+document.getElementById("fab").onclick = ()=>openModal(null);
+document.getElementById("cancelBtn").onclick = closeModal;
+document.getElementById("saveBtn").onclick = saveNote;
+document.getElementById("signInBtn").onclick = handleSignIn;
+document.getElementById("signOutBtn").onclick = handleSignOut;
+overlay.addEventListener("click", e=>{ if(e.target===overlay) closeModal(); });
+document.addEventListener("keydown", e=>{
+  if(e.key==="Escape" && overlay.classList.contains("open")) closeModal();
+});
+
+const searchInput = document.getElementById("search");
+const searchIcon = document.getElementById("searchIcon");
+searchInput.addEventListener("input", ()=>{ state.search = searchInput.value; render(); });
+// Mobile: tapping the magnifier reveals the search field
+searchIcon.addEventListener("click", ()=>{
+  if(window.matchMedia("(max-width:640px)").matches && searchInput.style.display==="none"){
+    searchInput.style.display = "block";
+    searchInput.style.width = "100%";
+    document.querySelector(".search-wrap").style.justifyContent = "center";
+    searchInput.focus();
+  }
+});
+
+document.getElementById("sort").onchange = e=>{ state.sort = e.target.value; render(); };
+
+/* ---------- Init ---------- */
+loadLocalNotes();
+showLocal();
+
+if(canSync()){
+  // Completes a sign-in that came back from signInWithRedirect (popup fallback).
+  getRedirectResult(auth).catch(e=>{
+    console.error("Redirect sign-in failed:", e);
+    showBanner("Sign in failed: " + (e.code || e.message), true);
+  });
+  onAuthStateChanged(auth, handleAuthChange);
+}else{
+  updateAuthUI();
+}
 </script>
 </body>
 </html>

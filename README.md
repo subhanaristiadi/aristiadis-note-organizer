@@ -1,6 +1,6 @@
 # Aristiadi's Note Organizer
 
-A clean, dependency-free web tool for creating, saving, editing, deleting, and categorizing notes — right in your browser. No backend, no build step, no frameworks: everything lives in a single HTML file, and your data is stored locally via `localStorage`.
+A clean, lightweight web tool for creating, saving, editing, deleting, and categorizing notes — right in your browser. Everything lives in a single HTML file. Notes are stored locally via `localStorage`, and you can optionally sign in with Google to sync them to the cloud so they open in any browser.
 
 🌐 **Live demo:** https://subhanaristiadi.github.io/aristiadis-note-organizer/
 
@@ -12,13 +12,15 @@ A clean, dependency-free web tool for creating, saving, editing, deleting, and c
 - **Tag-based filtering** — A horizontal, scrollable list of tag chips (`All` plus one per tag) to filter notes by category.
 - **Full-text search** — Search matches titles, note bodies, and tags.
 - **Sorting** — Toggle between *Date created* and *Date modified* (newest first).
-- **Local persistence** — All data is saved to your browser's `localStorage`, so notes survive reloads on the same device.
-- **First-load sample data** — The app seeds three example notes on the first visit so it isn't empty.
+- **Local persistence** — Without signing in, data is saved to your browser's `localStorage`, so notes survive reloads on the same device.
+- **Google sign in & cloud sync** — Sign in with Google to store notes in Firestore (`users/{uid}/notes`) with real-time sync, so the same notes open in any browser or device. Sign out to return to local notes.
+- **First-load sample data** — The app seeds three example notes on the first visit in local mode so it isn't empty.
 
 ## Tech
 
-- **Vanilla** HTML, CSS, and JavaScript — no external libraries or dependencies.
+- **Vanilla** HTML, CSS, and JavaScript — no build step or frameworks.
 - Single-file app (`index.html`) with embedded styles and logic.
+- **Firebase** (optional cloud sync): Firebase Auth (Google provider) and Cloud Firestore via the modular Web SDK from the Firebase CDN.
 - **Responsive** layout: a search bar on desktop, and a tappable search icon that expands the field on mobile.
 
 ## Data model
@@ -34,7 +36,7 @@ Each note is stored as an object:
 | `created`    | Creation timestamp (ms since epoch)     |
 | `modified`   | Last-modified timestamp (ms since epoch)|
 
-Data is kept in `localStorage` under the key `aristiadi_notes_v1`.
+Local mode keeps data in `localStorage` under the key `aristiadi_notes_v1`. When signed in, each note is a document at `users/{uid}/notes/{noteId}` in Firestore (readable and writable only by its owner through security rules).
 
 ## Getting started
 
@@ -46,11 +48,11 @@ No installation or build required.
 ```bash
 git clone https://github.com/subhanaristiadi/aristiadis-note-organizer.git
 cd aristiadis-note-organizer
-# open index.html in your browser, or:
-python -m http.server   # optional, serve locally
+python -m http.server 8080
+# then open http://localhost:8080
 ```
 
-> Notes are tied to the browser you use (per origin). Clearing your browser storage will clear your notes.
+> Google sign in requires `http://localhost` or `https://`, not `file://`. Notes created locally stay in that browser; sign in to sync them and open them in other browsers. Clearing browser storage clears local notes. See `FIREBASE_SETUP.md` for the Firebase Auth and Firestore configuration.
 
 ## Usage
 
@@ -60,12 +62,14 @@ python -m http.server   # optional, serve locally
 - **Filter** — Click a tag chip to show only notes with that tag; click **All** to clear.
 - **Search** — Type keywords in the search box to find notes by title, text, or tag.
 - **Sort** — Use the sort dropdown to order by *Date created* or *Date modified*.
+- **Sign in / Sign out** — Use the **Sign in with Google** button in the header to enable cloud sync; **Sign out** returns to local notes.
 
 ## Project structure
 
 ```
 .
-└── index.html   # The entire app: markup, styles, and logic
+├── index.html         # The entire app: markup, styles, and logic
+└── FIREBASE_SETUP.md  # Firebase Auth + Firestore setup guide
 ```
 
 ## License
