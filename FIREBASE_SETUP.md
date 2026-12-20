@@ -58,9 +58,25 @@ const firebaseConfig = {
 };
 ```
 
-`apiKey` aman ditaruh di file client. Yang melindungi data adalah security rules di langkah 4.
+`apiKey` aman ditaruh di file client karena memang dipakai browser. Yang melindungi data adalah security rules di langkah 4. Tetap disarankan membatasi API key (langkah 6) supaya tidak dipakai dari situs lain.
 
-## 6. Jalankan lewat local server
+## 6. Batasi API key (disarankan)
+
+Firebase web `apiKey` bukan password, tapi bisa disalahgunakan kalau tidak dibatasi.
+
+1. Buka [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials).
+2. Pilih key **Browser key (auto created by Firebase)**.
+3. **Application restrictions → Websites**, lalu tambahkan:
+   - `https://<username>.github.io/*`
+   - `https://<project>.firebaseapp.com/*`
+   - `https://<project>.web.app/*`
+   - `http://localhost:8080/*`
+4. **API restrictions**: biarkan daftar API Firebase yang sudah dipilih. Kalau ingin lebih ketat, pilih hanya API yang dipakai (Identity Toolkit, Token Service, Cloud Firestore, Firebase Installations). Jangan hapus API yang masih dibutuhkan.
+5. **Save**. Perubahan bisa memakan waktu sampai 5 menit.
+
+Kalau muncul error `requests-from-referer ... are blocked`, tambahkan origin yang disebut di pesan error ke daftar **Websites**.
+
+## 7. Jalankan lewat local server
 
 Google sign in butuh `http://` atau `https://`, tidak bisa dari `file://`.
 
@@ -74,7 +90,7 @@ Lalu buka http://localhost:8080
 
 `localhost` sudah termasuk authorized domain secara default. Kalau nanti di-hosting, tambahkan domainnya di **Authentication → Settings → Authorized domains**.
 
-## 7. Coba
+## 8. Coba
 
 1. Klik **Sign in with Google**, pilih akun.
 2. Kalau akun belum punya catatan dan browser ini punya catatan lokal, muncul konfirmasi untuk menyalinnya ke akun. Pilih OK.
